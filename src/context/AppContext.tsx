@@ -988,10 +988,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           p_deposit_id: depositId,
           p_activate_package: activateContract,
         });
-        if (!error) {
-          await syncSupabaseState(currentUser?.id ?? null);
+        if (error) {
+          addToast({ type: 'error', title: error.message });
           return;
         }
+        await syncSupabaseState(currentUser?.id ?? null);
+        return;
       }
 
       setState((prev) => {
@@ -1104,7 +1106,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
       });
     },
-    [adminActorEmail, currentUser?.id, syncSupabaseState]
+    [addToast, adminActorEmail, currentUser?.id, syncSupabaseState]
   );
 
   const adminRejectDeposit = useCallback(
