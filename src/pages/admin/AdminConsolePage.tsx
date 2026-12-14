@@ -244,8 +244,9 @@ export const AdminConsolePage: React.FC = () => {
                     message: `Confirm TRC20 disbursement of ${formatUsdt(w.netAmountUsdt, 2)} USDT to ${w.destinationAddress}?`,
                     variant: 'primary',
                     onConfirm: () => {
-                      adminApproveWithdrawal(w.id);
-                      addToast({ type: 'success', title: `Withdrawal ${w.id} completed` });
+                      const txHash = window.prompt('Enter the confirmed TRC20 transaction hash:');
+                      if (!txHash) return;
+                      void adminApproveWithdrawal(w.id, txHash);
                     },
                   })
                 }
