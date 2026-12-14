@@ -184,7 +184,7 @@ export interface AppContextValue {
   }) => SupportTicket;
   adminApproveDeposit: (depositId: string, activateContract: boolean) => Promise<void>;
   adminRejectDeposit: (depositId: string, notes?: string) => void;
-  adminApproveWithdrawal: (withdrawalId: string) => void;
+  adminApproveWithdrawal: (withdrawalId: string, txHash: string) => Promise<void>;
   adminRejectWithdrawal: (withdrawalId: string, notes?: string) => Promise<void>;
   adminActivateContract: (contractId: string) => void;
   adminToggleContractPause: (contractId: string) => void;
@@ -1145,52 +1145,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const adminApproveWithdrawal = useCallback(
-    (withdrawalId: string) => {
-      if (supabase && supabaseConfig.isConfigured) {
-        void supabase
-          .from('withdrawals')
-          .update({ status: 'completed', processed_at: new Date().toISOString(), tx_hash: makeHexHash() })
-          .eq('id', withdrawalId)
-          .then(() => syncSupabaseState(currentUser?.id ?? null));
+    async (withdrawalId: string, txHash: string) => {
+      const cleanTxHash = txHash.trim();
+      if (cleanTxHash.length < 20 || cleanTxHash.length > 160) {
+        addToast({ type: 'error', title: 'Enter a valid transaction hash' });
+        return;
       }
-      setState((prev) => {
-        const wdr = prev.withdrawals.find((w) => w.id === withdrawalId);
-        if (!wdr || wdr.status !== 'pending') return prev;
-        const nowIso = new Date().toISOString();
-        const txHash = makeHexHash();
-        const publicEntry: PublicPaymentEntry = {
-          id: makeId('PAY'),
-          type: 'withdrawal',
-          maskedUser: maskEmail(wdr.userEmail),
-          amountUsdt: wdr.netAmountUsdt,
-          txHash: `${txHash.slice(0, 12)}...${txHash.slice(-8)}`,
-          network: 'TRC20',
-          status: 'completed',
-          timestamp: nowIso,
-        };
-        const audit: AuditLogEntry = {
-          id: makeId('AUD'),
-          actorEmail: adminActorEmail,
-          action: 'COMPLETE_WITHDRAWAL',
-          targetType: 'withdrawal',
-          targetId: wdr.id,
-          details: `Approved & disbursed ${wdr.netAmountUsdt.toFixed(2)} USDT net to ${wdr.destinationAddress}.`,
-          createdAt: nowIso,
-        };
-        return {
-          ...prev,
-          withdrawals: prev.withdrawals.map((w) =>
-            w.id === withdrawalId ? { ...w, status: 'completed', txHash, reviewedAt: nowIso } : w
-          ),
-          transactions: prev.transactions.map((tx) =>
-            tx.reference.startsWith(wdr.id) ? { ...tx, status: 'completed' as const } : tx
-          ),
-          publicPayments: [publicEntry, ...prev.publicPayments].slice(0, 12),
-          auditLogs: [audit, ...prev.auditLogs],
-        };
-      });
+      if (supabase && supabaseConfig.isConfigured) {
+        const { error } = await supabase.rpc('admin_complete_withdrawal', {
+          p_withdrawal_id: withdrawalId,
+          p_tx_hash: cleanTxHash,
+        });
+        if (error) {
+          addToast({ type: 'error', title: error.message });
+          return;
+        }
+        await syncSupabaseState(currentUser?.id ?? null);
+        addToast({ type: 'success', title: 'Withdrawal marked completed' });
+        return;
+      }
+      addToast({ type: 'error', title: 'Supabase connection is required for withdrawal approval' });
     },
-    [adminActorEmail, currentUser?.id, syncSupabaseState]
+    [addToast, currentUser?.id, syncSupabaseState]
   );
 
   const adminRejectWithdrawal = useCallback(
