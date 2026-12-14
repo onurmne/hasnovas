@@ -185,7 +185,7 @@ export interface AppContextValue {
   adminApproveDeposit: (depositId: string, activateContract: boolean) => Promise<void>;
   adminRejectDeposit: (depositId: string, notes?: string) => void;
   adminApproveWithdrawal: (withdrawalId: string) => void;
-  adminRejectWithdrawal: (withdrawalId: string, notes?: string) => void;
+  adminRejectWithdrawal: (withdrawalId: string, notes?: string) => Promise<void>;
   adminActivateContract: (contractId: string) => void;
   adminToggleContractPause: (contractId: string) => void;
   adminToggleUserStatus: (userId: string) => void;
@@ -751,36 +751,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
 
       if (supabase && supabaseConfig.isConfigured) {
-        const nextBal = roundTo(currentUser.availableBalance - pkg.priceUsdt, 6);
-        const { error: balErr } = await supabase
-          .from('profiles')
-          .update({ available_balance_usdt: nextBal, updated_at: now.toISOString() })
-          .eq('id', currentUser.id);
-        if (balErr) return { ok: false, error: balErr.message };
-
-        const { error: cntErr } = await supabase.from('contracts').insert({
-          user_id: currentUser.id,
-          package_id: pkg.id,
-          package_name: pkg.name,
-          principal_usdt: pkg.priceUsdt,
-          hashrate_mh: pkg.hashrateMhs,
-          daily_rate_percent: pkg.dailyRatePercent,
-          daily_reward_usdt: dailyRewardUsdt,
-          duration_days: pkg.durationDays,
-          start_date: now.toISOString().slice(0, 10),
-          end_date: end.toISOString().slice(0, 10),
-          status: 'active',
+        const { error } = await supabase.rpc('purchase_contract_from_balance', {
+          p_package_id: packageId,
         });
-        if (cntErr) return { ok: false, error: cntErr.message };
-
-        await supabase.from('ledger_entries').insert({
-          user_id: currentUser.id,
-          entry_type: 'contract_allocation',
-          amount_usdt: pkg.priceUsdt,
-          reference: `${pkg.name} (${pkg.durationDays}d)`,
-          status: 'completed',
-        });
-
+        if (error) return { ok: false, error: error.message };
         await syncSupabaseState(currentUser.id);
         return { ok: true };
       }
@@ -863,32 +837,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const nowIso = new Date().toISOString();
 
       if (supabase && supabaseConfig.isConfigured) {
-        const nextBal = roundTo(currentUser.availableBalance - payload.amountUsdt, 6);
-        const { error: balErr } = await supabase
-          .from('profiles')
-          .update({ available_balance_usdt: nextBal, updated_at: nowIso })
-          .eq('id', currentUser.id);
-        if (balErr) return { ok: false, error: balErr.message };
-
-        const { error: wdrErr } = await supabase.from('withdrawals').insert({
-          user_id: currentUser.id,
-          amount_usdt: roundTo(payload.amountUsdt, 2),
-          network_fee_usdt: state.settings.withdrawalFeeUsdt,
-          net_amount_usdt: check.netAmountUsdt,
-          wallet_address: payload.destinationAddress.trim(),
-          network: 'TRC20',
-          status: 'pending',
+        const { error } = await supabase.rpc('submit_withdrawal_request', {
+          p_amount_usdt: roundTo(payload.amountUsdt, 2),
+          p_wallet_address: payload.destinationAddress.trim(),
         });
-        if (wdrErr) return { ok: false, error: wdrErr.message };
-
-        await supabase.from('ledger_entries').insert({
-          user_id: currentUser.id,
-          entry_type: 'withdrawal',
-          amount_usdt: roundTo(payload.amountUsdt, 2),
-          reference: payload.destinationAddress.trim(),
-          status: 'pending',
-        });
-
+        if (error) return { ok: false, error: error.message };
         await syncSupabaseState(currentUser.id);
         return { ok: true };
       }
@@ -1244,7 +1197,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const adminRejectWithdrawal = useCallback(
-    (withdrawalId: string, notes?: string) => {
+    async (withdrawalId: string, notes?: string) => {
+      if (supabase && supabaseConfig.isConfigured) {
+        const { error } = await supabase.rpc('admin_reject_withdrawal', {
+          p_withdrawal_id: withdrawalId,
+          p_admin_note: notes || null,
+        });
+        if (error) {
+          addToast({ type: 'error', title: error.message });
+          return;
+        }
+        await syncSupabaseState(currentUser?.id ?? null);
+        return;
+      }
       setState((prev) => {
         const wdr = prev.withdrawals.find((w) => w.id === withdrawalId);
         if (!wdr || wdr.status !== 'pending') return prev;
@@ -1288,7 +1253,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
       });
     },
-    [adminActorEmail, currentUser?.id, syncSupabaseState]
+    [addToast, adminActorEmail, currentUser?.id, syncSupabaseState]
   );
 
   const adminActivateContract = useCallback(
