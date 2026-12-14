@@ -679,9 +679,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           deposit_address: state.settings.depositAddressTrc20,
           tx_hash: cleanHash,
           status: 'pending',
-          admin_note: payload.targetPackageId
-            ? `Requested activation for ${payload.targetPackageId.toUpperCase()} tier`
-            : 'Balance credit request',
         });
         if (error) {
           return { ok: false, error: error.message };
@@ -952,9 +949,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const submitSupportTicket = useCallback(
     (payload: { name: string; email: string; subject: string; category: string; message: string }) => {
       const nowIso = new Date().toISOString();
-      if (supabase && supabaseConfig.isConfigured) {
+      if (supabase && supabaseConfig.isConfigured && currentUser?.id) {
         void supabase.from('support_tickets').insert({
-          user_id: currentUser?.id ?? null,
+          user_id: currentUser.id,
           email: payload.email.trim(),
           subject: payload.subject.trim(),
           message: payload.message.trim(),
@@ -1214,18 +1211,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const wdr = prev.withdrawals.find((w) => w.id === withdrawalId);
         if (!wdr || wdr.status !== 'pending') return prev;
         const nowIso = new Date().toISOString();
-
-        if (supabase && supabaseConfig.isConfigured) {
-          const targetUser = prev.users.find((u) => u.id === wdr.userId);
-          const refunded = roundTo((targetUser?.availableBalance ?? 0) + wdr.amountUsdt, 6);
-          void Promise.all([
-            supabase.from('profiles').update({ available_balance_usdt: refunded }).eq('id', wdr.userId),
-            supabase
-              .from('withdrawals')
-              .update({ status: 'rejected', processed_at: nowIso, admin_note: notes || null })
-              .eq('id', withdrawalId),
-          ]).then(() => syncSupabaseState(currentUser?.id ?? null));
-        }
 
         const audit: AuditLogEntry = {
           id: makeId('AUD'),
