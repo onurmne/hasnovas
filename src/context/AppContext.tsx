@@ -188,7 +188,7 @@ export interface AppContextValue {
   adminRejectWithdrawal: (withdrawalId: string, notes?: string) => Promise<void>;
   adminActivateContract: (contractId: string) => void;
   adminToggleContractPause: (contractId: string) => void;
-  adminToggleUserStatus: (userId: string) => void;
+  adminToggleUserStatus: (userId: string) => Promise<void>;
   adminUpdatePackage: (packageId: PackageTierId, patch: Partial<MiningPackage>) => void;
   adminUpdateTicketStatus: (ticketId: string, status: TicketStatus, adminReply?: string) => void;
   adminPublishNotification: (payload: {
@@ -1301,35 +1301,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const adminToggleUserStatus = useCallback(
-    (userId: string) => {
-      setState((prev) => {
-        const target = prev.users.find((u) => u.id === userId);
-        if (!target || target.role === 'admin') return prev;
-        const nextStatus = target.status === 'active' ? 'suspended' : 'active';
-        if (supabase && supabaseConfig.isConfigured) {
-          void supabase
-            .from('profiles')
-            .update({ status: nextStatus })
-            .eq('id', userId)
-            .then(() => syncSupabaseState(currentUser?.id ?? null));
+    async (userId: string) => {
+      const target = state.users.find((u) => u.id === userId);
+      if (!target || target.role === 'admin') return;
+      const nextStatus = target.status === 'active' ? 'suspended' : 'active';
+      if (supabase && supabaseConfig.isConfigured) {
+        const { error } = await supabase.rpc('admin_set_user_status', {
+          p_user_id: userId,
+          p_status: nextStatus,
+        });
+        if (error) {
+          addToast({ type: 'error', title: error.message });
+          return;
         }
-        const audit: AuditLogEntry = {
-          id: makeId('AUD'),
-          actorEmail: adminActorEmail,
-          action: nextStatus === 'suspended' ? 'SUSPEND_USER' : 'ACTIVATE_USER',
-          targetType: 'user',
-          targetId: target.id,
-          details: `Updated user ${target.email} status to ${nextStatus}.`,
-          createdAt: new Date().toISOString(),
-        };
-        return {
-          ...prev,
-          users: prev.users.map((u) => (u.id === userId ? { ...u, status: nextStatus } : u)),
-          auditLogs: [audit, ...prev.auditLogs],
-        };
-      });
+        await syncSupabaseState(currentUser?.id ?? null);
+        return;
+      }
+      setState((prev) => ({
+        ...prev,
+        users: prev.users.map((u) => (u.id === userId ? { ...u, status: nextStatus } : u)),
+      }));
     },
-    [adminActorEmail, currentUser?.id, syncSupabaseState]
+    [addToast, currentUser?.id, state.users, syncSupabaseState]
   );
 
   const adminUpdatePackage = useCallback(
