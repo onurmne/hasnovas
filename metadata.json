@@ -1,0 +1,6 @@
+{
+  "name": "HASHNOVA",
+  "description": "HASHNOVA Scrypt Cloud Mining Platform — Power Your Future. Mine Smarter.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
