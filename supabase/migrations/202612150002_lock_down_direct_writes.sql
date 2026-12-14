@@ -47,3 +47,12 @@ grant insert (user_id, email, subject, message, status) on public.support_ticket
 revoke all on public.profiles, public.contracts, public.deposits,
   public.withdrawals, public.ledger_entries, public.audit_logs,
   public.support_tickets from anon;
+
+-- Admin-only package configuration updates.
+drop policy if exists packages_admin_update on public.packages;
+create policy packages_admin_update on public.packages
+  for update to authenticated
+  using (public.is_admin())
+  with check (public.is_admin());
+grant update (name, price_usdt, hashrate_mh, duration_days, daily_rate_percent)
+  on public.packages to authenticated;
