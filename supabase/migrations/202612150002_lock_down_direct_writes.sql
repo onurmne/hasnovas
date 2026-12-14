@@ -31,17 +31,17 @@ create policy deposits_insert on public.deposits
     and admin_note is null
   );
 revoke insert on public.deposits from anon, authenticated;
-grant insert (user_id, package_id, amount_usdt, network, deposit_address, tx_hash)
+grant insert (user_id, package_id, amount_usdt, network, deposit_address, tx_hash, status)
   on public.deposits to authenticated;
 
 -- Ticket ownership is bound to the authenticated user, never client supplied.
 drop policy if exists tickets_insert on public.support_tickets;
 create policy tickets_insert on public.support_tickets
   for insert to authenticated
-  with check (auth.uid() = user_id);
+  with check (auth.uid() = user_id and status = 'open');
 
 revoke insert on public.support_tickets from anon, authenticated;
-grant insert (user_id, email, subject, message) on public.support_tickets to authenticated;
+grant insert (user_id, email, subject, message, status) on public.support_tickets to authenticated;
 
 -- No anonymous access to private financial records.
 revoke all on public.profiles, public.contracts, public.deposits,
