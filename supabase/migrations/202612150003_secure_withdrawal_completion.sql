@@ -22,6 +22,8 @@ begin
     raise exception 'Invalid transaction hash';
   end if;
 
+  perform pg_advisory_xact_lock(hashtext(v_hash));
+
   select * into v_withdrawal
     from public.withdrawals
    where id = p_withdrawal_id
