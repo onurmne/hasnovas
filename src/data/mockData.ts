@@ -19,7 +19,6 @@ export const USDT_DEPOSIT_ADDRESS =
   import.meta.env.VITE_USDT_DEPOSIT_ADDRESS || 'TKZnN4u5L11Da5W8svvV1SnVuQRe6bKaqt';
 
 export const ADMIN_EMAIL = 'onurmne@gmail.com';
-export const ADMIN_PASSWORD_DEFAULT = '25992599Chen.';
 
 export const SCRYPT_PACKAGES: MiningPackage[] = [
   {
@@ -92,7 +91,7 @@ export const INITIAL_USERS: UserAccount[] = [
     id: 'usr-admin-01',
     name: 'HASHNOVA Operations Admin',
     email: ADMIN_EMAIL,
-    passwordHash: ADMIN_PASSWORD_DEFAULT,
+    passwordHash: '',
     role: 'admin',
     status: 'active',
     emailVerified: true,
@@ -110,7 +109,7 @@ export const INITIAL_USERS: UserAccount[] = [
     id: 'usr-demo-01',
     name: 'Alex Mercer',
     email: 'alex.mercer@hashnova.io',
-    passwordHash: 'HashNova2026!',
+    passwordHash: '',
     role: 'user',
     status: 'active',
     emailVerified: true,
@@ -128,7 +127,7 @@ export const INITIAL_USERS: UserAccount[] = [
     id: 'usr-02',
     name: 'Deniz Karahan',
     email: 'deniz.karahan@example.com',
-    passwordHash: 'MinerPass2026!',
+    passwordHash: '',
     role: 'user',
     status: 'active',
     emailVerified: true,
@@ -147,7 +146,7 @@ export const INITIAL_USERS: UserAccount[] = [
     id: 'usr-03',
     name: 'Elena Rostova',
     email: 'elena.rostova@example.com',
-    passwordHash: 'MinerPass2026!',
+    passwordHash: '',
     role: 'user',
     status: 'active',
     emailVerified: true,
