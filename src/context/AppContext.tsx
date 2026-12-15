@@ -1,7 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
   ADMIN_EMAIL,
-  ADMIN_PASSWORD_DEFAULT,
   INITIAL_AUDIT_LOGS,
   INITIAL_CONTRACTS,
   INITIAL_DEPOSITS,
@@ -122,14 +121,14 @@ function maskEmail(email: string): string {
 function mapProfileRow(row: Record<string, unknown>): UserAccount {
   const email = String(row.email || '');
   const role: 'user' | 'admin' =
-    row.role === 'admin' || email.toLowerCase() === ADMIN_EMAIL ? 'admin' : 'user';
+    row.role === 'admin' ? 'admin' : 'user';
   return {
     id: String(row.id),
     name: String(row.full_name || email.split('@')[0] || 'User'),
     email,
     passwordHash: '',
     role,
-    status: row.status === 'suspended' ? 'suspended' : 'active',
+    status: row.status === 'active' ? 'active' : 'suspended',
     emailVerified: true,
     twoFactorEnabled: false,
     availableBalance: Number(row.available_balance_usdt ?? 0),
@@ -522,119 +521,67 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const login = useCallback(
     async (email: string, password: string) => {
+      if (!supabase || !supabaseConfig.isConfigured) {
+        return { ok: false, error: 'Authentication service is unavailable.' };
+      }
+
       const normalized = email.trim().toLowerCase();
-
-      if (supabase && supabaseConfig.isConfigured) {
-        const { data, error } = await supabase.auth.signInWithPassword({
-          email: normalized,
-          password,
-        });
-        if (error || !data.user) {
-          return { ok: false, error: error?.message || t.auth.errors.invalidCredentials };
-        }
-        await syncSupabaseState(data.user.id);
-        const { data: prof } = await supabase
-          .from('profiles')
-          .select('*')
-          .eq('id', data.user.id)
-          .single();
-        const mapped = prof ? mapProfileRow(prof as Record<string, unknown>) : undefined;
-        return { ok: true, user: mapped };
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: normalized,
+        password,
+      });
+      if (error || !data.user) {
+        return { ok: false, error: error?.message || t.auth.errors.invalidCredentials };
       }
 
-      const matched = state.users.find((u) => u.email.toLowerCase() === normalized);
+      const { data: prof, error: profileError } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', data.user.id)
+        .single();
 
-      if (normalized === ADMIN_EMAIL && password === ADMIN_PASSWORD_DEFAULT) {
-        let adminUser = matched;
-        if (!adminUser) {
-          adminUser = INITIAL_USERS[0];
-          setState((prev) => ({
-            ...prev,
-            users: [adminUser!, ...prev.users],
-            currentUserId: adminUser!.id,
-          }));
-        } else {
-          setState((prev) => ({
-            ...prev,
-            currentUserId: adminUser!.id,
-            users: prev.users.map((u) =>
-              u.id === adminUser!.id ? { ...u, lastLoginAt: new Date().toISOString() } : u
-            ),
-          }));
-        }
-        return { ok: true, user: adminUser };
+      if (profileError || !prof) {
+        await supabase.auth.signOut();
+        await syncSupabaseState(null);
+        return { ok: false, error: 'Account profile could not be verified.' };
       }
 
-      if (!matched || matched.passwordHash !== password) {
-        return { ok: false, error: t.auth.errors.invalidCredentials };
-      }
-
-      if (matched.status === 'suspended') {
+      const mapped = mapProfileRow(prof as Record<string, unknown>);
+      if (mapped.status !== 'active') {
+        await supabase.auth.signOut();
+        await syncSupabaseState(null);
         return { ok: false, error: t.auth.errors.suspended };
       }
 
-      setState((prev) => ({
-        ...prev,
-        currentUserId: matched.id,
-        users: prev.users.map((u) =>
-          u.id === matched.id ? { ...u, lastLoginAt: new Date().toISOString() } : u
-        ),
-      }));
-
-      return { ok: true, user: matched };
+      await syncSupabaseState(data.user.id);
+      return { ok: true, user: mapped };
     },
-    [state.users, syncSupabaseState, t.auth.errors.invalidCredentials, t.auth.errors.suspended]
+    [syncSupabaseState, t.auth.errors.invalidCredentials, t.auth.errors.suspended]
   );
 
   const register = useCallback(
     async (payload: { name: string; email: string; password: string; referralCode?: string }) => {
+      if (!supabase || !supabaseConfig.isConfigured) {
+        return { ok: false, error: 'Registration service is unavailable.' };
+      }
+
       const normalized = payload.email.trim().toLowerCase();
-
-      if (supabase && supabaseConfig.isConfigured) {
-        const { data, error } = await supabase.auth.signUp({
-          email: normalized,
-          password: payload.password,
-          options: {
-            data: { full_name: payload.name.trim() },
-          },
-        });
-        if (error) {
-          return { ok: false, error: error.message };
-        }
-        if (data.user) {
-          await syncSupabaseState(data.user.id);
-        }
-        return { ok: true };
-      }
-
-      if (state.users.some((u) => u.email.toLowerCase() === normalized)) {
-        return { ok: false, error: t.auth.errors.emailExists };
-      }
-      const newUser: UserAccount = {
-        id: makeId('usr'),
-        name: payload.name.trim(),
+      const { data, error } = await supabase.auth.signUp({
         email: normalized,
-        passwordHash: payload.password,
-        role: 'user',
-        status: 'active',
-        emailVerified: false,
-        twoFactorEnabled: false,
-        availableBalance: 0,
-        contractBalance: 0,
-        realizedRewards: 0,
-        referralCode: `HN-${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
-        referredBy: payload.referralCode?.trim() || undefined,
-        createdAt: new Date().toISOString(),
-        lastLoginAt: new Date().toISOString(),
-      };
-      setState((prev) => ({
-        ...prev,
-        users: [newUser, ...prev.users],
-        currentUserId: newUser.id,
-      }));
-      return { ok: true, user: newUser };
+        password: payload.password,
+        options: {
+          data: { full_name: payload.name.trim() },
+        },
+      });
+      if (error) {
+        return { ok: false, error: error.message };
+      }
+      if (data.user) {
+        await syncSupabaseState(data.user.id);
+      }
+      return { ok: true };
     },
-    [state.users, syncSupabaseState, t.auth.errors.emailExists]
+    [syncSupabaseState]
   );
 
   const logout = useCallback(async () => {
