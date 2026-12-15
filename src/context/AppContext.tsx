@@ -261,6 +261,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const { data: sessionData } = await supabase.auth.getSession();
     const activeAuthId = authUserId !== undefined ? authUserId : sessionData.session?.user?.id ?? null;
 
+    // Do not query protected tables while signed out. This avoids anonymous 401
+    // noise and ensures persisted demo state is never shown as an authenticated user.
+    if (!activeAuthId) {
+      setState((prev) => ({
+        ...prev,
+        users: [],
+        contracts: [],
+        deposits: [],
+        withdrawals: [],
+        transactions: [],
+        tickets: [],
+        auditLogs: [],
+        publicPayments: [],
+        currentUserId: null,
+      }));
+      return;
+    }
+
     const [
       { data: pkgRows },
       { data: profileRows },
