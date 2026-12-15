@@ -143,9 +143,7 @@ declare
   v_admin_id uuid := auth.uid();
   v_withdrawal public.withdrawals%rowtype;
 begin
-  if v_admin_id is null or not exists (
-    select 1 from public.profiles where id = v_admin_id and role = 'admin'
-  ) then
+  if v_admin_id is null or not public.is_admin() then
     raise exception 'Admin permission required';
   end if;
 
