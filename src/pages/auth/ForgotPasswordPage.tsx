@@ -19,13 +19,19 @@ export const ForgotPasswordPage: React.FC = () => {
       return;
     }
     setLoading(true);
-    const result = await requestPasswordReset(email);
-    setLoading(false);
-    if (!result.ok) {
-      setError(result.error || 'Unable to send the password reset email. Please try again.');
-      return;
+    try {
+      const result = await requestPasswordReset(email);
+      if (!result.ok) {
+        setError(result.error || 'Unable to send the password reset email. Please try again.');
+        return;
+      }
+      setSent(true);
+    } catch (err) {
+      console.error('[Hashnova] Password reset request crashed:', err);
+      setError(err instanceof Error ? err.message : 'Unable to send the password reset email. Please try again.');
+    } finally {
+      setLoading(false);
     }
-    setSent(true);
   };
 
   return (
