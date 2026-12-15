@@ -11,7 +11,7 @@ begin
   if auth.uid() is null or not public.is_admin() then
     raise exception 'Admin permission required';
   end if;
-  if p_status not in ('active', 'suspended', 'pending_verification') then
+  if p_status not in ('active', 'pending', 'suspended') then
     raise exception 'Invalid account status';
   end if;
   if exists (select 1 from public.profiles where id = p_user_id and role = 'admin') then
