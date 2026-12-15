@@ -158,7 +158,8 @@ export interface AppContextValue {
   }) => Promise<{ ok: boolean; error?: string; user?: UserAccount }>;
   logout: () => Promise<void>;
   verifyEmail: (email?: string) => boolean;
-  resetUserPassword: (email: string, newPassword: string) => Promise<boolean>;
+  requestPasswordReset: (email: string) => Promise<{ ok: boolean; error?: string }>;
+  resetUserPassword: (newPassword: string) => Promise<{ ok: boolean; error?: string }>;
   submitDeposit: (payload: {
     amountUsdt: number;
     txHash: string;
@@ -607,24 +608,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [currentUser?.email]
   );
 
-  const resetUserPassword = useCallback(async (email: string, newPassword: string) => {
+  const requestPasswordReset = useCallback(async (email: string) => {
     const normalized = email.trim().toLowerCase();
-    if (supabase && supabaseConfig.isConfigured) {
-      const { error } = await supabase.auth.resetPasswordForEmail(normalized);
-      return !error;
+    if (!normalized || !supabase || !supabaseConfig.isConfigured) {
+      return { ok: false, error: 'Password recovery is currently unavailable.' };
     }
-    let found = false;
-    setState((prev) => ({
-      ...prev,
-      users: prev.users.map((u) => {
-        if (u.email.toLowerCase() === normalized) {
-          found = true;
-          return { ...u, passwordHash: newPassword };
-        }
-        return u;
-      }),
-    }));
-    return found;
+
+    const { error } = await supabase.auth.resetPasswordForEmail(normalized, {
+      redirectTo: `${window.location.origin}/reset-password`,
+    });
+
+    if (error) {
+      console.error('[Hashnova] Password recovery request failed:', error.message);
+      return { ok: false, error: error.message };
+    }
+
+    return { ok: true };
+  }, []);
+
+  const resetUserPassword = useCallback(async (newPassword: string) => {
+    if (!supabase || !supabaseConfig.isConfigured) {
+      return { ok: false, error: 'Password recovery is currently unavailable.' };
+    }
+
+    const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+    if (sessionError || !sessionData.session) {
+      return { ok: false, error: 'This password reset link is invalid or has expired. Request a new link.' };
+    }
+
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    if (error) {
+      console.error('[Hashnova] Password update failed:', error.message);
+      return { ok: false, error: error.message };
+    }
+
+    return { ok: true };
   }, []);
 
   const submitDeposit = useCallback(
