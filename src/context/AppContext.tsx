@@ -184,11 +184,11 @@ export interface AppContextValue {
   }) => SupportTicket;
   adminApproveDeposit: (depositId: string, activateContract: boolean) => Promise<void>;
   adminRejectDeposit: (depositId: string, notes?: string) => void;
-  adminApproveWithdrawal: (withdrawalId: string) => void;
-  adminRejectWithdrawal: (withdrawalId: string, notes?: string) => void;
+  adminApproveWithdrawal: (withdrawalId: string, txHash: string) => Promise<void>;
+  adminRejectWithdrawal: (withdrawalId: string, notes?: string) => Promise<void>;
   adminActivateContract: (contractId: string) => void;
   adminToggleContractPause: (contractId: string) => void;
-  adminToggleUserStatus: (userId: string) => void;
+  adminToggleUserStatus: (userId: string) => Promise<void>;
   adminUpdatePackage: (packageId: PackageTierId, patch: Partial<MiningPackage>) => void;
   adminUpdateTicketStatus: (ticketId: string, status: TicketStatus, adminReply?: string) => void;
   adminPublishNotification: (payload: {
@@ -679,9 +679,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           deposit_address: state.settings.depositAddressTrc20,
           tx_hash: cleanHash,
           status: 'pending',
-          admin_note: payload.targetPackageId
-            ? `Requested activation for ${payload.targetPackageId.toUpperCase()} tier`
-            : 'Balance credit request',
         });
         if (error) {
           return { ok: false, error: error.message };
@@ -751,36 +748,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
 
       if (supabase && supabaseConfig.isConfigured) {
-        const nextBal = roundTo(currentUser.availableBalance - pkg.priceUsdt, 6);
-        const { error: balErr } = await supabase
-          .from('profiles')
-          .update({ available_balance_usdt: nextBal, updated_at: now.toISOString() })
-          .eq('id', currentUser.id);
-        if (balErr) return { ok: false, error: balErr.message };
-
-        const { error: cntErr } = await supabase.from('contracts').insert({
-          user_id: currentUser.id,
-          package_id: pkg.id,
-          package_name: pkg.name,
-          principal_usdt: pkg.priceUsdt,
-          hashrate_mh: pkg.hashrateMhs,
-          daily_rate_percent: pkg.dailyRatePercent,
-          daily_reward_usdt: dailyRewardUsdt,
-          duration_days: pkg.durationDays,
-          start_date: now.toISOString().slice(0, 10),
-          end_date: end.toISOString().slice(0, 10),
-          status: 'active',
+        const { error } = await supabase.rpc('purchase_contract_from_balance', {
+          p_package_id: packageId,
         });
-        if (cntErr) return { ok: false, error: cntErr.message };
-
-        await supabase.from('ledger_entries').insert({
-          user_id: currentUser.id,
-          entry_type: 'contract_allocation',
-          amount_usdt: pkg.priceUsdt,
-          reference: `${pkg.name} (${pkg.durationDays}d)`,
-          status: 'completed',
-        });
-
+        if (error) return { ok: false, error: error.message };
         await syncSupabaseState(currentUser.id);
         return { ok: true };
       }
@@ -863,32 +834,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const nowIso = new Date().toISOString();
 
       if (supabase && supabaseConfig.isConfigured) {
-        const nextBal = roundTo(currentUser.availableBalance - payload.amountUsdt, 6);
-        const { error: balErr } = await supabase
-          .from('profiles')
-          .update({ available_balance_usdt: nextBal, updated_at: nowIso })
-          .eq('id', currentUser.id);
-        if (balErr) return { ok: false, error: balErr.message };
-
-        const { error: wdrErr } = await supabase.from('withdrawals').insert({
-          user_id: currentUser.id,
-          amount_usdt: roundTo(payload.amountUsdt, 2),
-          network_fee_usdt: state.settings.withdrawalFeeUsdt,
-          net_amount_usdt: check.netAmountUsdt,
-          wallet_address: payload.destinationAddress.trim(),
-          network: 'TRC20',
-          status: 'pending',
+        const { error } = await supabase.rpc('submit_withdrawal_request', {
+          p_amount_usdt: roundTo(payload.amountUsdt, 2),
+          p_wallet_address: payload.destinationAddress.trim(),
         });
-        if (wdrErr) return { ok: false, error: wdrErr.message };
-
-        await supabase.from('ledger_entries').insert({
-          user_id: currentUser.id,
-          entry_type: 'withdrawal',
-          amount_usdt: roundTo(payload.amountUsdt, 2),
-          reference: payload.destinationAddress.trim(),
-          status: 'pending',
-        });
-
+        if (error) return { ok: false, error: error.message };
         await syncSupabaseState(currentUser.id);
         return { ok: true };
       }
@@ -999,9 +949,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const submitSupportTicket = useCallback(
     (payload: { name: string; email: string; subject: string; category: string; message: string }) => {
       const nowIso = new Date().toISOString();
-      if (supabase && supabaseConfig.isConfigured) {
+      if (supabase && supabaseConfig.isConfigured && currentUser?.id) {
         void supabase.from('support_tickets').insert({
-          user_id: currentUser?.id ?? null,
+          user_id: currentUser.id,
           email: payload.email.trim(),
           subject: payload.subject.trim(),
           message: payload.message.trim(),
@@ -1038,10 +988,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           p_deposit_id: depositId,
           p_activate_package: activateContract,
         });
-        if (!error) {
-          await syncSupabaseState(currentUser?.id ?? null);
+        if (error) {
+          addToast({ type: 'error', title: error.message });
           return;
         }
+        await syncSupabaseState(currentUser?.id ?? null);
+        return;
       }
 
       setState((prev) => {
@@ -1154,7 +1106,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
       });
     },
-    [adminActorEmail, currentUser?.id, syncSupabaseState]
+    [addToast, adminActorEmail, currentUser?.id, syncSupabaseState]
   );
 
   const adminRejectDeposit = useCallback(
@@ -1195,72 +1147,48 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const adminApproveWithdrawal = useCallback(
-    (withdrawalId: string) => {
+    async (withdrawalId: string, txHash: string) => {
+      const cleanTxHash = txHash.trim();
+      if (cleanTxHash.length < 20 || cleanTxHash.length > 160) {
+        addToast({ type: 'error', title: 'Enter a valid transaction hash' });
+        return;
+      }
       if (supabase && supabaseConfig.isConfigured) {
-        void supabase
-          .from('withdrawals')
-          .update({ status: 'completed', processed_at: new Date().toISOString(), tx_hash: makeHexHash() })
-          .eq('id', withdrawalId)
-          .then(() => syncSupabaseState(currentUser?.id ?? null));
+        const { error } = await supabase.rpc('admin_complete_withdrawal', {
+          p_withdrawal_id: withdrawalId,
+          p_tx_hash: cleanTxHash,
+        });
+        if (error) {
+          addToast({ type: 'error', title: error.message });
+          return;
+        }
+        await syncSupabaseState(currentUser?.id ?? null);
+        addToast({ type: 'success', title: 'Withdrawal marked completed' });
+        return;
+      }
+      addToast({ type: 'error', title: 'Supabase connection is required for withdrawal approval' });
+    },
+    [addToast, currentUser?.id, syncSupabaseState]
+  );
+
+  const adminRejectWithdrawal = useCallback(
+    async (withdrawalId: string, notes?: string) => {
+      if (supabase && supabaseConfig.isConfigured) {
+        const { error } = await supabase.rpc('admin_reject_withdrawal', {
+          p_withdrawal_id: withdrawalId,
+          p_admin_note: notes || null,
+        });
+        if (error) {
+          addToast({ type: 'error', title: error.message });
+          return;
+        }
+        await syncSupabaseState(currentUser?.id ?? null);
+        return;
       }
       setState((prev) => {
         const wdr = prev.withdrawals.find((w) => w.id === withdrawalId);
         if (!wdr || wdr.status !== 'pending') return prev;
         const nowIso = new Date().toISOString();
-        const txHash = makeHexHash();
-        const publicEntry: PublicPaymentEntry = {
-          id: makeId('PAY'),
-          type: 'withdrawal',
-          maskedUser: maskEmail(wdr.userEmail),
-          amountUsdt: wdr.netAmountUsdt,
-          txHash: `${txHash.slice(0, 12)}...${txHash.slice(-8)}`,
-          network: 'TRC20',
-          status: 'completed',
-          timestamp: nowIso,
-        };
-        const audit: AuditLogEntry = {
-          id: makeId('AUD'),
-          actorEmail: adminActorEmail,
-          action: 'COMPLETE_WITHDRAWAL',
-          targetType: 'withdrawal',
-          targetId: wdr.id,
-          details: `Approved & disbursed ${wdr.netAmountUsdt.toFixed(2)} USDT net to ${wdr.destinationAddress}.`,
-          createdAt: nowIso,
-        };
-        return {
-          ...prev,
-          withdrawals: prev.withdrawals.map((w) =>
-            w.id === withdrawalId ? { ...w, status: 'completed', txHash, reviewedAt: nowIso } : w
-          ),
-          transactions: prev.transactions.map((tx) =>
-            tx.reference.startsWith(wdr.id) ? { ...tx, status: 'completed' as const } : tx
-          ),
-          publicPayments: [publicEntry, ...prev.publicPayments].slice(0, 12),
-          auditLogs: [audit, ...prev.auditLogs],
-        };
-      });
-    },
-    [adminActorEmail, currentUser?.id, syncSupabaseState]
-  );
-
-  const adminRejectWithdrawal = useCallback(
-    (withdrawalId: string, notes?: string) => {
-      setState((prev) => {
-        const wdr = prev.withdrawals.find((w) => w.id === withdrawalId);
-        if (!wdr || wdr.status !== 'pending') return prev;
-        const nowIso = new Date().toISOString();
-
-        if (supabase && supabaseConfig.isConfigured) {
-          const targetUser = prev.users.find((u) => u.id === wdr.userId);
-          const refunded = roundTo((targetUser?.availableBalance ?? 0) + wdr.amountUsdt, 6);
-          void Promise.all([
-            supabase.from('profiles').update({ available_balance_usdt: refunded }).eq('id', wdr.userId),
-            supabase
-              .from('withdrawals')
-              .update({ status: 'rejected', processed_at: nowIso, admin_note: notes || null })
-              .eq('id', withdrawalId),
-          ]).then(() => syncSupabaseState(currentUser?.id ?? null));
-        }
 
         const audit: AuditLogEntry = {
           id: makeId('AUD'),
@@ -1288,7 +1216,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
       });
     },
-    [adminActorEmail, currentUser?.id, syncSupabaseState]
+    [addToast, adminActorEmail, currentUser?.id, syncSupabaseState]
   );
 
   const adminActivateContract = useCallback(
@@ -1373,35 +1301,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const adminToggleUserStatus = useCallback(
-    (userId: string) => {
-      setState((prev) => {
-        const target = prev.users.find((u) => u.id === userId);
-        if (!target || target.role === 'admin') return prev;
-        const nextStatus = target.status === 'active' ? 'suspended' : 'active';
-        if (supabase && supabaseConfig.isConfigured) {
-          void supabase
-            .from('profiles')
-            .update({ status: nextStatus })
-            .eq('id', userId)
-            .then(() => syncSupabaseState(currentUser?.id ?? null));
+    async (userId: string) => {
+      const target = state.users.find((u) => u.id === userId);
+      if (!target || target.role === 'admin') return;
+      const nextStatus = target.status === 'active' ? 'suspended' : 'active';
+      if (supabase && supabaseConfig.isConfigured) {
+        const { error } = await supabase.rpc('admin_set_user_status', {
+          p_user_id: userId,
+          p_status: nextStatus,
+        });
+        if (error) {
+          addToast({ type: 'error', title: error.message });
+          return;
         }
-        const audit: AuditLogEntry = {
-          id: makeId('AUD'),
-          actorEmail: adminActorEmail,
-          action: nextStatus === 'suspended' ? 'SUSPEND_USER' : 'ACTIVATE_USER',
-          targetType: 'user',
-          targetId: target.id,
-          details: `Updated user ${target.email} status to ${nextStatus}.`,
-          createdAt: new Date().toISOString(),
-        };
-        return {
-          ...prev,
-          users: prev.users.map((u) => (u.id === userId ? { ...u, status: nextStatus } : u)),
-          auditLogs: [audit, ...prev.auditLogs],
-        };
-      });
+        await syncSupabaseState(currentUser?.id ?? null);
+        return;
+      }
+      setState((prev) => ({
+        ...prev,
+        users: prev.users.map((u) => (u.id === userId ? { ...u, status: nextStatus } : u)),
+      }));
     },
-    [adminActorEmail, currentUser?.id, syncSupabaseState]
+    [addToast, currentUser?.id, state.users, syncSupabaseState]
   );
 
   const adminUpdatePackage = useCallback(

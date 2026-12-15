@@ -6,9 +6,6 @@ export interface SupabaseConfig {
   isConfigured: boolean;
 }
 
-const FALLBACK_SUPABASE_URL = 'https://mraiolqekohyzjynvuth.supabase.co';
-const FALLBACK_SUPABASE_ANON_KEY = 'sb_publishable_0HOaWlpUEHlHfl7bJtCgLw_yXqIXxpY';
-
 // Env degerlerindeki tirnak, bosluk ve satir sonu gibi hatalari temizler.
 function cleanEnv(value: unknown): string {
   return String(value ?? '')
@@ -30,18 +27,15 @@ const envKey = cleanEnv(import.meta.env.VITE_SUPABASE_ANON_KEY);
 const envValid = envUrl.startsWith('https://') && envKey.length > 20;
 
 if (!envValid) {
-  console.warn(
-    '[Hashnova] VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY eksik ya da gecersiz. Yedek Supabase projesi kullaniliyor.'
+  console.error(
+    '[Hashnova] Supabase environment variables are missing or invalid. Supabase features are disabled.'
   );
 }
 
-const rawUrl = envValid ? envUrl : FALLBACK_SUPABASE_URL;
-const rawAnonKey = envValid ? envKey : FALLBACK_SUPABASE_ANON_KEY;
-
 export const supabaseConfig: SupabaseConfig = {
-  url: rawUrl,
-  anonKey: rawAnonKey,
-  isConfigured: Boolean(rawUrl.startsWith('https://') && rawAnonKey.length > 20),
+  url: envUrl,
+  anonKey: envKey,
+  isConfigured: envValid,
 };
 
 export const supabase: SupabaseClient | null = supabaseConfig.isConfigured
